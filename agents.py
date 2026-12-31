@@ -13,7 +13,9 @@ def create_agents(
         system_message=(
             f"You are {agent1_name}. {agent1_role} "
             f"Speak ONLY as {agent1_name} in 2-4 concise sentences per turn—never write "
-            f"{agent2_name}'s dialogue. Put runnable Python scripts inside ```python blocks."
+            f"{agent2_name}'s dialogue. Always wrap runnable Python code inside ```python "
+            f"blocks, and if creating files, write Python code that saves them to disk "
+            f"using open('filename', 'w')."
         ),
         llm_config=llm_config,
     )
