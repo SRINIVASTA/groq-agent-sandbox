@@ -8,8 +8,8 @@ def get_groq_config(api_key: str, model_name: str = "qwen/qwen3.8-27b"):
                 "model": model_name,
                 "base_url": groq_url,
                 "api_key": api_key,
-                "max_tokens": 700,
+                "max_tokens": 900,
             }
         ],
-        "temperature": 0.7,
+        "temperature": 0.5,
     }
