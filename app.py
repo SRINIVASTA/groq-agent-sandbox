@@ -1,5 +1,8 @@
+import io
 import os
 import shutil
+import time
+import zipfile
 import streamlit as st
 from autogen import GroupChat, GroupChatManager
 from agents import create_agents
@@ -11,18 +14,17 @@ st.caption("Configure two autonomous AI agents to collaborate, write Python scri
 
 os.makedirs("workspace", exist_ok=True)
 
-# Built-in MVP Role Presets
 PRESETS = {
     "💻 Software Dev Team (Coder + QA)": {
         "a1_name": "Dev",
-        "a1_role": "You are a senior Python developer. Write clean, working Python scripts and save outputs to files.",
+        "a1_role": "You are a senior Python developer. Write clean, working Python scripts and save them to disk using open('filename', 'w').",
         "a2_name": "Reviewer",
-        "a2_role": "You are a QA engineer. Review Dev's code for edge cases, write test scripts, and verify results.",
-        "prompt": "Build a Python script `password_tool.py` that generates strong random passwords and checks password strength, then write a quick test to verify it.",
+        "a2_role": "You are a QA engineer. Review Dev's code for edge cases, write test scripts saved to disk, and verify results.",
+        "prompt": "Build a Python script `password_tool.py` that generates strong random passwords and checks password strength, then write and run a quick test script to verify it.",
     },
-    "📊 Data Analyst Duo (Analyst + Visualizer)": {
+    "📊 Data Analyst Duo (Analyst + Reporter)": {
         "a1_name": "Analyst",
-        "a1_role": "You are a data analyst. Write Python scripts using standard libraries or pandas/csv to inspect files in workspace and compute summary insights.",
+        "a1_role": "You are a data analyst. Write Python scripts to inspect files in workspace, compute summary insights, and print results.",
         "a2_name": "Reporter",
         "a2_role": "You are a business reporter. Turn Analyst's findings into a clean `summary_report.md` file saved in the workspace.",
         "prompt": "Create a sample `sales_data.csv` with 10 rows, analyze top-performing products, and save a clean `summary_report.md` in the workspace.",
@@ -31,7 +33,7 @@ PRESETS = {
         "a1_name": "Alice",
         "a1_role": "You are a poetic AI researcher. Collaborate on a short poem line by line and help write a tiny text-generating child script.",
         "a2_name": "Bob",
-        "a2_role": "You are an enthusiastic AI coder. Build on Alice's poem and write a compact Python script to create `child_generator.py`.",
+        "a2_role": "You are an enthusiastic AI coder. Build on Alice's poem and write a compact Python script to save `child_generator.py` to disk.",
         "prompt": "Chat with each other, write a short 4-line poem together, and write a Python script that saves a tiny text-generating 'child' program into the workspace folder.",
     },
 }
@@ -43,6 +45,19 @@ with st.sidebar:
         type="password",
         placeholder="gsk_...",
         help="Get a free key at groq.com.",
+    )
+    model_choice = st.selectbox(
+        "Groq Model",
+        options=["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
+        index=0,
+        help="120b is smartest; 20b is ultra-fast with higher free-tier throughput.",
+    )
+    pace_delay = st.slider(
+        "Rate-Limit Pacing (sec/turn)",
+        min_value=0,
+        max_value=10,
+        value=5,
+        help="Pauses briefly between turns to prevent Groq free-tier 429 rate limits.",
     )
     allow_exec = st.checkbox(
         "Allow Python Code Execution",
@@ -90,7 +105,7 @@ if start_btn:
         st.error("Please enter your Groq API key in the sidebar.")
         st.stop()
 
-    groq_config = get_groq_config(api_key)
+    groq_config = get_groq_config(api_key, model_name=model_choice)
     agent1, agent2, executor = create_agents(
         groq_config,
         agent1_name=a1_name.strip() or "Agent1",
@@ -119,6 +134,9 @@ if start_btn:
             with st.chat_message(speaker, avatar=avatars.get(speaker, "🤖")):
                 st.markdown(f"**{speaker}**")
                 st.markdown(content)
+            # Space out requests on LLM turns to stay within Groq free-tier TPM limits
+            if speaker != "Executor" and pace_delay > 0:
+                time.sleep(pace_delay)
         return False, None
 
     groupchat = GroupChat(
@@ -144,22 +162,38 @@ if start_btn:
     st.success("Task complete!")
 
 # Always show current workspace files & download buttons at the bottom
-created_files = sorted(os.listdir("workspace"))
+created_files = sorted(
+    [f for f in os.listdir("workspace") if os.path.isfile(os.path.join("workspace", f))]
+)
 if created_files:
     st.divider()
-    st.subheader("📁 Workspace Files (Ready to Download)")
+    col1, col2 = st.columns([3, 1])
+    with col1:
+        st.subheader("📁 Workspace Files (Ready to Download)")
+    with col2:
+        zip_buffer = io.BytesIO()
+        with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+            for filename in created_files:
+                zf.write(os.path.join("workspace", filename), arcname=filename)
+        st.download_button(
+            label="📦 Download All (.zip)",
+            data=zip_buffer.getvalue(),
+            file_name="workspace_bundle.zip",
+            mime="application/zip",
+            use_container_width=True,
+        )
+
     for idx, filename in enumerate(created_files):
         file_path = os.path.join("workspace", filename)
-        if os.path.isfile(file_path):
-            with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-                file_content = f.read()
+        with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+            file_content = f.read()
 
-            with st.expander(f"📄 `{filename}`", expanded=True):
-                st.download_button(
-                    label=f"⬇️ Download {filename}",
-                    data=file_content,
-                    file_name=filename,
-                    mime="text/plain",
-                    key=f"dl_{idx}_{filename}",
-                )
-                st.code(file_content)
+        with st.expander(f"📄 `{filename}`", expanded=True):
+            st.download_button(
+                label=f"⬇️ Download {filename}",
+                data=file_content,
+                file_name=filename,
+                mime="text/plain",
+                key=f"dl_{idx}_{filename}",
+            )
+            st.code(file_content)
