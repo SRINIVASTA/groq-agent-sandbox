@@ -228,9 +228,9 @@ if start_btn:
                 time.sleep(pace_delay)
         return False, None
 
-    # Strict round_robin ensures Agent 1 codes first, Agent 2 reviews/tests second, Executor runs third!
+    # Strict round_robin ensures Agent 1 codes first, Executor saves/runs it immediately, and Agent 2 reviews/tests next!
     groupchat = GroupChat(
-        agents=[agent1, agent2, executor],
+        agents=[agent1, executor, agent2],
         messages=[],
         max_round=max_rounds,
         speaker_selection_method="round_robin",
