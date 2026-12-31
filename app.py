@@ -4,6 +4,7 @@ import shutil
 import time
 import zipfile
 import pandas as pd
+import plotly.express as px
 import streamlit as st
 from autogen import GroupChat, GroupChatManager
 from agents import create_agents
@@ -14,6 +15,9 @@ st.title("🤖 Groq Multi-Agent Studio (MVP)")
 st.caption("Configure two autonomous AI agents to collaborate, write Python scripts, and execute tasks in a live workspace.")
 
 os.makedirs("workspace", exist_ok=True)
+
+if "token_logs" not in st.session_state:
+    st.session_state["token_logs"] = []
 
 PRESETS = {
     "💻 Software Dev Team (Coder + QA)": {
@@ -38,6 +42,61 @@ PRESETS = {
         "prompt": "Chat with each other, write a short 4-line poem together, and write a Python script that saves a tiny text-generating 'child' program into the workspace folder.",
     },
 }
+
+def render_plotly_analytics(logs: list, placeholder=None, key_suffix: str = "final"):
+    if not logs:
+        return
+
+    target = placeholder.container() if placeholder is not None else st.container()
+    with target:
+        st.divider()
+        st.subheader("📊 Live Token Usage & Agent Analytics (Plotly)")
+        df_tokens = pd.DataFrame(logs)
+
+        total_used = int(df_tokens["Total Turn Tokens"].sum())
+        total_out = int(df_tokens["Output Tokens"].sum())
+        tpm_pct = min(round((total_used / 8000) * 100, 1), 100.0)
+
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Total Tokens Used", f"{total_used:,}")
+        m2.metric("Generated Output Tokens", f"{total_out:,}")
+        m3.metric("Groq 8k TPM Quota Used", f"{tpm_pct}%")
+
+        col_chart1, col_chart2 = st.columns(2)
+
+        with col_chart1:
+            fig_turns = px.bar(
+                df_tokens,
+                x="Turn",
+                y=["Input Context Tokens", "Output Tokens"],
+                title="Tokens Per Turn (Context Growth vs. Output)",
+                labels={"value": "Tokens", "variable": "Token Type"},
+                barmode="stack",
+                color_discrete_map={
+                    "Input Context Tokens": "#4C78A8",
+                    "Output Tokens": "#F58518",
+                },
+            )
+            fig_turns.update_layout(height=360, legend_title_text="")
+            st.plotly_chart(fig_turns, use_container_width=True, key=f"turns_chart_{key_suffix}")
+
+        with col_chart2:
+            agent_df = (
+                df_tokens.groupby("Agent", as_index=False)[["Total Turn Tokens", "Output Tokens"]]
+                .sum()
+            )
+            fig_agents = px.pie(
+                agent_df,
+                names="Agent",
+                values="Total Turn Tokens",
+                title="Token Share by Agent",
+                hole=0.45,
+                color_discrete_sequence=px.colors.qualitative.Set2,
+            )
+            fig_agents.update_traces(textposition="inside", textinfo="percent+label")
+            fig_agents.update_layout(height=360)
+            st.plotly_chart(fig_agents, use_container_width=True, key=f"agent_chart_{key_suffix}")
+
 
 with st.sidebar:
     st.header("🔑 1. API & Safety")
@@ -87,12 +146,16 @@ with st.sidebar:
     if st.button("🗑️ Clear Workspace", use_container_width=True):
         shutil.rmtree("workspace", ignore_errors=True)
         os.makedirs("workspace", exist_ok=True)
-        st.toast("Workspace cleared!")
+        st.session_state["token_logs"] = []
+        st.toast("Workspace & Plotly graphs cleared!")
 
     st.header("⚙️ 4. Run Settings")
     max_rounds = st.slider("Max Conversation Rounds", min_value=4, max_value=20, value=10)
     prompt = st.text_area("Task / Scenario Prompt", value=preset_data["prompt"], height=110)
     start_btn = st.button("🚀 Run Multi-Agent Task", type="primary", use_container_width=True)
+
+# Live chart container placed at the top so it updates after every single turn!
+live_chart_placeholder = st.empty()
 
 if start_btn:
     secret_key = ""
@@ -106,6 +169,7 @@ if start_btn:
         st.error("Please enter your Groq API key in the sidebar.")
         st.stop()
 
+    st.session_state["token_logs"] = []
     groq_config = get_groq_config(api_key, model_name=model_choice)
     agent1, agent2, executor = create_agents(
         groq_config,
@@ -119,7 +183,6 @@ if start_btn:
     avatars = {agent1.name: "👩‍💻", agent2.name: "🧑‍🔬", "Executor": "⚙️"}
     progress_bar = st.progress(0, text="Initializing agents...")
     turn_counter = {"count": 0}
-    token_logs = []
 
     def estimate_tokens(text: str) -> int:
         return max(1, len(text) // 4) if text else 0
@@ -139,13 +202,20 @@ if start_btn:
         output_tokens = estimate_tokens(content)
         total_turn_tokens = (context_tokens + output_tokens) if speaker != "Executor" else 0
 
-        token_logs.append({
+        st.session_state["token_logs"].append({
             "Turn": f"T{turn_counter['count']} ({speaker})",
             "Agent": speaker,
             "Input Context Tokens": context_tokens if speaker != "Executor" else 0,
             "Output Tokens": output_tokens if speaker != "Executor" else 0,
             "Total Turn Tokens": total_turn_tokens,
         })
+
+        # Update Plotly graphs live on every turn!
+        render_plotly_analytics(
+            st.session_state["token_logs"],
+            placeholder=live_chart_placeholder,
+            key_suffix=f"live_{turn_counter['count']}",
+        )
 
         if content:
             with st.chat_message(speaker, avatar=avatars.get(speaker, "🤖")):
@@ -173,37 +243,19 @@ if start_btn:
         except Exception as e:
             progress_bar.empty()
             st.error(f"Simulation stopped: {e}")
-            st.stop()
 
     progress_bar.progress(1.0, text=f"Finished in {turn_counter['count']} turns!")
     st.success("Task complete!")
 
-    # --- LIVE TOKEN USAGE DASHBOARD & CHARTS ---
-    if token_logs:
-        st.divider()
-        st.subheader("📊 Simulation Token Usage & Analytics")
-        df_tokens = pd.DataFrame(token_logs)
+# Keep Plotly graphs visible after page interactions/downloads when not actively mid-run
+if not start_btn and st.session_state["token_logs"]:
+    render_plotly_analytics(
+        st.session_state["token_logs"],
+        placeholder=live_chart_placeholder,
+        key_suffix="persisted",
+    )
 
-        total_used = int(df_tokens["Total Turn Tokens"].sum())
-        total_out = int(df_tokens["Output Tokens"].sum())
-        tpm_pct = min(round((total_used / 8000) * 100, 1), 100.0)
-
-        m1, m2, m3 = st.columns(3)
-        m1.metric("Total Tokens Used", f"{total_used:,}")
-        m2.metric("Generated Output Tokens", f"{total_out:,}")
-        m3.metric("Groq 8k TPM Quota Used", f"{tpm_pct}%")
-
-        tab1, tab2 = st.tabs(["📈 Tokens Per Turn", "🤖 Tokens By Agent"])
-        with tab1:
-            st.caption("Input Context grows each turn as agents re-read the conversation history.")
-            chart_df = df_tokens.set_index("Turn")[["Input Context Tokens", "Output Tokens"]]
-            st.bar_chart(chart_df)
-
-        with tab2:
-            agent_df = df_tokens.groupby("Agent")[["Input Context Tokens", "Output Tokens"]].sum()
-            st.bar_chart(agent_df)
-
-# Always show current workspace files & download buttons at the bottom
+# --- WORKSPACE FILES & DOWNLOADS ---
 created_files = sorted(
     [f for f in os.listdir("workspace") if os.path.isfile(os.path.join("workspace", f))]
 )
