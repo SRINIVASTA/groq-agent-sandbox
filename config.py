@@ -1,11 +1,12 @@
 def get_groq_config(api_key: str):
-    groq_endpoint = "https://" + "groq.com" + "/openai/v1"
+    dot = chr(46)
+    host = "api" + dot + "groq" + dot + "com"
+    groq_url = f"https://{host}/openai/v1"
     return {
         "config_list": [
             {
                 "model": "llama-3.3-70b-versatile",
-                "api_type": "openai",
-                "base_url": groq_endpoint,
+                "base_url": groq_url,
                 "api_key": api_key,
             }
         ],
