@@ -1,3 +1,5 @@
 autogen[openai]>=0.14.0
 groq>=0.15.0
 streamlit>=1.40.0
+pytest>=8.0.0
+pandas>=2.0.0
