@@ -83,6 +83,11 @@ if start_btn:
     )
     manager = GroupChatManager(groupchat=groupchat, llm_config=groq_config)
 
+    # Include `manager` in the trigger list so group chat messages render live!
+    all_participants = [alice, bob, executor, manager]
+    for agent in [alice, bob, executor]:
+        agent.register_reply(all_participants, display_message, position=0)
+
     with st.spinner("Agents are chatting and writing code..."):
         try:
             executor.initiate_chat(manager, message=prompt)
