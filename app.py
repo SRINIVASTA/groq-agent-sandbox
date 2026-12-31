@@ -3,6 +3,7 @@ import os
 import shutil
 import time
 import zipfile
+import pandas as pd
 import streamlit as st
 from autogen import GroupChat, GroupChatManager
 from agents import create_agents
@@ -89,7 +90,7 @@ with st.sidebar:
         st.toast("Workspace cleared!")
 
     st.header("⚙️ 4. Run Settings")
-    max_rounds = st.slider("Max Conversation Rounds", min_value=4, max_value=20, value=8)
+    max_rounds = st.slider("Max Conversation Rounds", min_value=4, max_value=20, value=10)
     prompt = st.text_area("Task / Scenario Prompt", value=preset_data["prompt"], height=110)
     start_btn = st.button("🚀 Run Multi-Agent Task", type="primary", use_container_width=True)
 
@@ -118,6 +119,10 @@ if start_btn:
     avatars = {agent1.name: "👩‍💻", agent2.name: "🧑‍🔬", "Executor": "⚙️"}
     progress_bar = st.progress(0, text="Initializing agents...")
     turn_counter = {"count": 0}
+    token_logs = []
+
+    def estimate_tokens(text: str) -> int:
+        return max(1, len(text) // 4) if text else 0
 
     def display_message(recipient, messages, sender, config):
         last_msg = messages[-1]
@@ -130,11 +135,23 @@ if start_btn:
             text=f"Turn {turn_counter['count']} of {max_rounds} — {speaker} is active...",
         )
 
+        context_tokens = sum(estimate_tokens(m.get("content", "")) for m in messages[:-1])
+        output_tokens = estimate_tokens(content)
+        total_turn_tokens = (context_tokens + output_tokens) if speaker != "Executor" else 0
+
+        token_logs.append({
+            "Turn": f"T{turn_counter['count']} ({speaker})",
+            "Agent": speaker,
+            "Input Context Tokens": context_tokens if speaker != "Executor" else 0,
+            "Output Tokens": output_tokens if speaker != "Executor" else 0,
+            "Total Turn Tokens": total_turn_tokens,
+        })
+
         if content:
             with st.chat_message(speaker, avatar=avatars.get(speaker, "🤖")):
-                st.markdown(f"**{speaker}**")
+                badge = f" · `{total_turn_tokens:,} tokens`" if speaker != "Executor" else " · `local execution`"
+                st.markdown(f"**{speaker}**{badge}")
                 st.markdown(content)
-            # Space out requests on LLM turns to stay within Groq free-tier TPM limits
             if speaker != "Executor" and pace_delay > 0:
                 time.sleep(pace_delay)
         return False, None
@@ -160,6 +177,31 @@ if start_btn:
 
     progress_bar.progress(1.0, text=f"Finished in {turn_counter['count']} turns!")
     st.success("Task complete!")
+
+    # --- LIVE TOKEN USAGE DASHBOARD & CHARTS ---
+    if token_logs:
+        st.divider()
+        st.subheader("📊 Simulation Token Usage & Analytics")
+        df_tokens = pd.DataFrame(token_logs)
+
+        total_used = int(df_tokens["Total Turn Tokens"].sum())
+        total_out = int(df_tokens["Output Tokens"].sum())
+        tpm_pct = min(round((total_used / 8000) * 100, 1), 100.0)
+
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Total Tokens Used", f"{total_used:,}")
+        m2.metric("Generated Output Tokens", f"{total_out:,}")
+        m3.metric("Groq 8k TPM Quota Used", f"{tpm_pct}%")
+
+        tab1, tab2 = st.tabs(["📈 Tokens Per Turn", "🤖 Tokens By Agent"])
+        with tab1:
+            st.caption("Input Context grows each turn as agents re-read the conversation history.")
+            chart_df = df_tokens.set_index("Turn")[["Input Context Tokens", "Output Tokens"]]
+            st.bar_chart(chart_df)
+
+        with tab2:
+            agent_df = df_tokens.groupby("Agent")[["Input Context Tokens", "Output Tokens"]].sum()
+            st.bar_chart(agent_df)
 
 # Always show current workspace files & download buttons at the bottom
 created_files = sorted(
