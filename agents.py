@@ -12,10 +12,9 @@ def create_agents(
         name=agent1_name,
         system_message=(
             f"You are {agent1_name}. {agent1_role} "
-            f"Speak ONLY as {agent1_name} in 2-4 concise sentences per turn—never write "
-            f"{agent2_name}'s dialogue. Always wrap runnable Python code inside ```python "
-            f"blocks, and if creating files, write Python code that saves them to disk "
-            f"using open('filename', 'w')."
+            f"Speak ONLY as {agent1_name} in 2-3 short sentences—never write {agent2_name}'s dialogue. "
+            f"CRITICAL: Put ALL Python code inside ```python fenced blocks (never raw un-fenced code) "
+            f"so Executor automatically executes it and saves files to disk."
         ),
         llm_config=llm_config,
     )
@@ -24,8 +23,9 @@ def create_agents(
         name=agent2_name,
         system_message=(
             f"You are {agent2_name}. {agent2_role} "
-            f"Speak ONLY as {agent2_name} in 2-4 concise sentences per turn—never write "
-            f"{agent1_name}'s dialogue. Put runnable Python scripts inside ```python blocks."
+            f"Speak ONLY as {agent2_name} in 2-3 short sentences—never write {agent1_name}'s dialogue. "
+            f"CRITICAL: Put ALL Python code inside ```python fenced blocks (never raw un-fenced code) "
+            f"so Executor automatically executes it and runs your verification tests."
         ),
         llm_config=llm_config,
     )
