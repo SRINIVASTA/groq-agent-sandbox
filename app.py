@@ -108,15 +108,20 @@ with st.sidebar:
     )
     model_choice = st.selectbox(
         "Groq Model",
-        options=["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
+        options=[
+            "openai/gpt-oss-20b",
+            "openai/gpt-oss-120b",
+            "llama-3.1-8b-instant",
+            "qwen/qwen3-32b",
+        ],
         index=0,
-        help="120b is smartest; 20b is ultra-fast with higher free-tier throughput.",
+        help="Each model has its own separate daily free-tier request limit on Groq.",
     )
     pace_delay = st.slider(
         "Rate-Limit Pacing (sec/turn)",
         min_value=0,
         max_value=10,
-        value=5,
+        value=3,
         help="Pauses briefly between turns to prevent Groq free-tier 429 rate limits.",
     )
     allow_exec = st.checkbox(
@@ -124,7 +129,6 @@ with st.sidebar:
         value=True,
         help="Uncheck if sharing this app publicly with untrusted users.",
     )
-
     st.header("🎭 2. Agent Team Preset")
     selected_preset = st.selectbox("Choose a Workflow", list(PRESETS.keys()))
     preset_data = PRESETS[selected_preset]
