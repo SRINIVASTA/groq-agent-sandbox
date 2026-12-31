@@ -108,13 +108,12 @@ with st.sidebar:
     model_choice = st.selectbox(
         "Groq Model",
         options=[
-            "llama-3.1-8b-instant",
-            "qwen/qwen3-32b",
+            "qwen/qwen3.8-27b",
             "openai/gpt-oss-120b",
             "openai/gpt-oss-20b",
         ],
         index=0,
-        help="llama-3.1-8b-instant is ultra-fast and reliable for multi-agent group chats.",
+        help="Each model has its own separate 100 RPD / 8k TPM free-tier quota on Groq.",
     )
     pace_delay = st.slider(
         "Rate-Limit Pacing (sec/turn)",
