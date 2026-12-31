@@ -1,36 +1,82 @@
 import os
+import shutil
 import streamlit as st
 from autogen import GroupChat, GroupChatManager
 from agents import create_agents
 from config import get_groq_config
 
-st.set_page_config(page_title="Groq Multi-Agent Sandbox", page_icon="🤖", layout="centered")
-st.title("🤖 Groq AI Agent Sandbox")
-st.caption("Watch Alice and Bob socialize, collaborate, and generate Python code in real time.")
+st.set_page_config(page_title="Groq Multi-Agent Studio", page_icon="🤖", layout="wide")
+st.title("🤖 Groq Multi-Agent Studio (MVP)")
+st.caption("Configure two autonomous AI agents to collaborate, write Python scripts, and execute tasks in a live workspace.")
+
+os.makedirs("workspace", exist_ok=True)
+
+# Built-in MVP Role Presets
+PRESETS = {
+    "💻 Software Dev Team (Coder + QA)": {
+        "a1_name": "Dev",
+        "a1_role": "You are a senior Python developer. Write clean, working Python scripts and save outputs to files.",
+        "a2_name": "Reviewer",
+        "a2_role": "You are a QA engineer. Review Dev's code for edge cases, write test scripts, and verify results.",
+        "prompt": "Build a Python script `password_tool.py` that generates strong random passwords and checks password strength, then write a quick test to verify it.",
+    },
+    "📊 Data Analyst Duo (Analyst + Visualizer)": {
+        "a1_name": "Analyst",
+        "a1_role": "You are a data analyst. Write Python scripts using standard libraries or pandas/csv to inspect files in workspace and compute summary insights.",
+        "a2_name": "Reporter",
+        "a2_role": "You are a business reporter. Turn Analyst's findings into a clean `summary_report.md` file saved in the workspace.",
+        "prompt": "Create a sample `sales_data.csv` with 10 rows, analyze top-performing products, and save a clean `summary_report.md` in the workspace.",
+    },
+    "🎭 Creative Sandbox (Alice + Bob Demo)": {
+        "a1_name": "Alice",
+        "a1_role": "You are a poetic AI researcher. Collaborate on a short poem line by line and help write a tiny text-generating child script.",
+        "a2_name": "Bob",
+        "a2_role": "You are an enthusiastic AI coder. Build on Alice's poem and write a compact Python script to create `child_generator.py`.",
+        "prompt": "Chat with each other, write a short 4-line poem together, and write a Python script that saves a tiny text-generating 'child' program into the workspace folder.",
+    },
+}
 
 with st.sidebar:
-    st.header("🔑 API & Simulation Settings")
-    
+    st.header("🔑 1. API & Safety")
     user_api_key = st.text_input(
         "Groq API Key",
         type="password",
         placeholder="gsk_...",
-        help="Get a free key at groq.com. Leave blank if set in secrets.toml.",
+        help="Get a free key at groq.com.",
     )
-    
-    max_rounds = st.slider("Max Conversation Rounds", min_value=4, max_value=20, value=10)
-    prompt = st.text_area(
-        "Starting Scenario",
-        value=(
-            "You two have free time on the server. Chat with each other, write a short "
-            "poem together, and write a Python script that saves a tiny text-generating "
-            "'child' program into the workspace folder."
-        ),
-        height=130,
+    allow_exec = st.checkbox(
+        "Allow Python Code Execution",
+        value=True,
+        help="Uncheck if sharing this app publicly with untrusted users.",
     )
-    start_btn = st.button("🚀 Start Simulation", type="primary", use_container_width=True)
 
-AVATARS = {"Alice": "👩‍💻", "Bob": "🧑‍🎨", "Executor": "⚙️"}
+    st.header("🎭 2. Agent Team Preset")
+    selected_preset = st.selectbox("Choose a Workflow", list(PRESETS.keys()))
+    preset_data = PRESETS[selected_preset]
+
+    with st.expander("Customize Agent Personas"):
+        a1_name = st.text_input("Agent 1 Name", value=preset_data["a1_name"])
+        a1_role = st.text_area("Agent 1 Instructions", value=preset_data["a1_role"], height=80)
+        a2_name = st.text_input("Agent 2 Name", value=preset_data["a2_name"])
+        a2_role = st.text_area("Agent 2 Instructions", value=preset_data["a2_role"], height=80)
+
+    st.header("📂 3. Workspace Files")
+    uploaded_file = st.file_uploader("Upload input file to workspace (optional)")
+    if uploaded_file is not None:
+        save_path = os.path.join("workspace", uploaded_file.name)
+        with open(save_path, "wb") as f:
+            f.write(uploaded_file.getbuffer())
+        st.success(f"Saved `{uploaded_file.name}` to workspace/")
+
+    if st.button("🗑️ Clear Workspace", use_container_width=True):
+        shutil.rmtree("workspace", ignore_errors=True)
+        os.makedirs("workspace", exist_ok=True)
+        st.toast("Workspace cleared!")
+
+    st.header("⚙️ 4. Run Settings")
+    max_rounds = st.slider("Max Conversation Rounds", min_value=4, max_value=20, value=8)
+    prompt = st.text_area("Task / Scenario Prompt", value=preset_data["prompt"], height=110)
+    start_btn = st.button("🚀 Run Multi-Agent Task", type="primary", use_container_width=True)
 
 if start_btn:
     secret_key = ""
@@ -40,18 +86,22 @@ if start_btn:
         secret_key = ""
 
     api_key = user_api_key.strip() or secret_key
-
     if not api_key:
-        st.error("Please enter your Groq API key in the sidebar (or add it to `.streamlit/secrets.toml`).")
+        st.error("Please enter your Groq API key in the sidebar.")
         st.stop()
 
-    os.makedirs("workspace", exist_ok=True)
     groq_config = get_groq_config(api_key)
-    alice, bob, executor = create_agents(groq_config)
+    agent1, agent2, executor = create_agents(
+        groq_config,
+        agent1_name=a1_name.strip() or "Agent1",
+        agent1_role=a1_role,
+        agent2_name=a2_name.strip() or "Agent2",
+        agent2_role=a2_role,
+        allow_code_execution=allow_exec,
+    )
 
-    # Live progress bar & status text placeholders at the top
-    status_text = st.empty()
-    progress_bar = st.progress(0, text="Starting simulation...")
+    avatars = {agent1.name: "👩‍💻", agent2.name: "🧑‍🔬", "Executor": "⚙️"}
+    progress_bar = st.progress(0, text="Initializing agents...")
     turn_counter = {"count": 0}
 
     def display_message(recipient, messages, sender, config):
@@ -59,62 +109,57 @@ if start_btn:
         speaker = last_msg.get("name") or sender.name
         content = last_msg.get("content", "")
 
-        # Update progress bar on each turn
         turn_counter["count"] += 1
-        progress_pct = min(turn_counter["count"] / max_rounds, 1.0)
         progress_bar.progress(
-            progress_pct,
-            text=f"Turn {turn_counter['count']} of {max_rounds} — {speaker} is speaking...",
+            min(turn_counter["count"] / max_rounds, 1.0),
+            text=f"Turn {turn_counter['count']} of {max_rounds} — {speaker} is active...",
         )
 
         if content:
-            with st.chat_message(speaker, avatar=AVATARS.get(speaker, "🤖")):
+            with st.chat_message(speaker, avatar=avatars.get(speaker, "🤖")):
                 st.markdown(f"**{speaker}**")
                 st.markdown(content)
         return False, None
 
-    for agent in [alice, bob, executor]:
-        agent.register_reply([alice, bob, executor], display_message, position=0)
-
     groupchat = GroupChat(
-        agents=[alice, bob, executor],
+        agents=[agent1, agent2, executor],
         messages=[],
         max_round=max_rounds,
     )
     manager = GroupChatManager(groupchat=groupchat, llm_config=groq_config)
 
-    # Include `manager` in the trigger list so group chat messages render live!
-    all_participants = [alice, bob, executor, manager]
-    for agent in [alice, bob, executor]:
+    all_participants = [agent1, agent2, executor, manager]
+    for agent in [agent1, agent2, executor]:
         agent.register_reply(all_participants, display_message, position=0)
 
-    with st.spinner("Agents are chatting and writing code..."):
+    with st.spinner("Agents are collaborating..."):
         try:
             executor.initiate_chat(manager, message=prompt)
         except Exception as e:
             progress_bar.empty()
-            st.error(f"Simulation stopped due to an error: {e}")
+            st.error(f"Simulation stopped: {e}")
             st.stop()
 
-    progress_bar.progress(1.0, text=f"Completed in {turn_counter['count']} turns!")
-    st.success("Simulation complete!")
+    progress_bar.progress(1.0, text=f"Finished in {turn_counter['count']} turns!")
+    st.success("Task complete!")
 
-    # Display & provide download buttons for all files in workspace/
-    created_files = sorted(os.listdir("workspace"))
-    if created_files:
-        st.subheader("📁 Files Created in `workspace/`")
-        for idx, filename in enumerate(created_files):
-            file_path = os.path.join("workspace", filename)
-            if os.path.isfile(file_path):
-                with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-                    file_content = f.read()
+# Always show current workspace files & download buttons at the bottom
+created_files = sorted(os.listdir("workspace"))
+if created_files:
+    st.divider()
+    st.subheader("📁 Workspace Files (Ready to Download)")
+    for idx, filename in enumerate(created_files):
+        file_path = os.path.join("workspace", filename)
+        if os.path.isfile(file_path):
+            with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+                file_content = f.read()
 
-                with st.expander(f"View & Download `{filename}`", expanded=True):
-                    st.download_button(
-                        label=f"⬇️ Download {filename}",
-                        data=file_content,
-                        file_name=filename,
-                        mime="text/plain",
-                        key=f"dl_{idx}_{filename}",
-                    )
-                    st.code(file_content, language="python")
+            with st.expander(f"📄 `{filename}`", expanded=True):
+                st.download_button(
+                    label=f"⬇️ Download {filename}",
+                    data=file_content,
+                    file_name=filename,
+                    mime="text/plain",
+                    key=f"dl_{idx}_{filename}",
+                )
+                st.code(file_content)
