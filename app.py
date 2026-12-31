@@ -1,5 +1,6 @@
 import io
 import os
+import re
 import shutil
 import time
 import zipfile
@@ -12,7 +13,7 @@ from config import get_groq_config
 
 st.set_page_config(page_title="Groq Multi-Agent Studio", page_icon="🤖", layout="wide")
 st.title("🤖 Groq Multi-Agent Studio (MVP)")
-st.caption("Configure two autonomous AI agents to collaborate, write Python scripts, and execute tasks in a live workspace.")
+st.caption("Switch between No-Code Real-World Advisors or Autonomous Python Coding Agents.")
 
 os.makedirs("workspace", exist_ok=True)
 
@@ -20,26 +21,29 @@ if "token_logs" not in st.session_state:
     st.session_state["token_logs"] = []
 
 PRESETS = {
-    "💻 Software Dev Team (Coder + QA)": {
-        "a1_name": "Dev",
-        "a1_role": "You are a senior Python developer. Write clean, working Python scripts and save them to disk using open('filename', 'w').",
-        "a2_name": "Reviewer",
-        "a2_role": "You are a QA engineer. Review Dev's code for edge cases, write test scripts saved to disk, and verify results.",
-        "prompt": "Build a Python script `loan_calc.py` that calculates monthly EMI, total interest, and an amortization schedule for a loan, then write a test script to verify it with sample numbers.",
-    },
-    "📊 Data Analyst Duo (Analyst + Reporter)": {
+    "💡 Strategy & Research Advisors (No Code - Real Picture)": {
+        "exec": False,
         "a1_name": "Analyst",
-        "a1_role": "You are a data analyst. Write Python scripts to inspect files in workspace, compute summary insights, and print results.",
-        "a2_name": "Reporter",
-        "a2_role": "You are a business reporter. Turn Analyst's findings into a clean `summary_report.md` file saved in the workspace.",
-        "prompt": "Create a sample `sales_data.csv` with 10 rows, analyze top-performing products, and save a clean `summary_report.md` in the workspace.",
+        "a1_role": "Give clear, practical, real-world insights in plain English. NEVER write Python code, bash commands, or <tool_call> tags.",
+        "a2_name": "Advisor",
+        "a2_role": "Challenge Analyst's points, highlight hidden risks, and summarize the real picture with actionable bullet points. NEVER write code or <tool_call> tags.",
+        "prompt": "Give me the real picture: what are the practical pros, cons, startup costs in INR, and hidden risks of launching a cloud kitchen in Visakhapatnam in 2027?",
     },
-    "🎭 Creative Sandbox (Alice + Bob Demo)": {
-        "a1_name": "Alice",
-        "a1_role": "You are a poetic AI researcher. Collaborate on a short poem line by line and help write a tiny text-generating child script.",
-        "a2_name": "Bob",
-        "a2_role": "You are an enthusiastic AI coder. Build on Alice's poem and write a compact Python script to save `child_generator.py` to disk.",
-        "prompt": "Chat with each other, write a short 4-line poem together, and write a Python script that saves a tiny text-generating 'child' program into the workspace folder.",
+    "💻 Software Dev Team (Coder + QA)": {
+        "exec": True,
+        "a1_name": "Dev",
+        "a1_role": "You are a senior Python developer. Write short, working Python scripts (<30 lines) inside ```python blocks using open('filename', 'w'). Never use <tool_call> tags.",
+        "a2_name": "Reviewer",
+        "a2_role": "You are a QA engineer. Review Dev's code and write short verification tests (<30 lines) inside ```python blocks. Never use <tool_call> tags.",
+        "prompt": "Build a Python script `password_tool.py` that generates strong random passwords and checks strength, then run a quick test.",
+    },
+    "📊 File & Log Investigator (Upload Your File)": {
+        "exec": True,
+        "a1_name": "Analyst",
+        "a1_role": "Write a short Python script (<30 lines) inside a ```python block to read the uploaded file in the current directory and save findings to `report.md`.",
+        "a2_name": "Reporter",
+        "a2_role": "Verify `report.md` was created and summarize the key takeaways in plain English.",
+        "prompt": "Read the uploaded file in the current directory, extract the most important patterns, errors, or totals, and save a clean summary to `report.md`.",
     },
 }
 
@@ -63,7 +67,6 @@ def render_plotly_analytics(logs: list, placeholder=None, key_suffix: str = "fin
         m3.metric("Groq 8k TPM Quota Used", f"{tpm_pct}%")
 
         col_chart1, col_chart2 = st.columns(2)
-
         with col_chart1:
             fig_turns = px.bar(
                 df_tokens,
@@ -72,19 +75,13 @@ def render_plotly_analytics(logs: list, placeholder=None, key_suffix: str = "fin
                 title="Tokens Per Turn (Context Growth vs. Output)",
                 labels={"value": "Tokens", "variable": "Token Type"},
                 barmode="stack",
-                color_discrete_map={
-                    "Input Context Tokens": "#4C78A8",
-                    "Output Tokens": "#F58518",
-                },
+                color_discrete_map={"Input Context Tokens": "#4C78A8", "Output Tokens": "#F58518"},
             )
-            fig_turns.update_layout(height=360, legend_title_text="")
+            fig_turns.update_layout(height=340, legend_title_text="")
             st.plotly_chart(fig_turns, use_container_width=True, key=f"turns_chart_{key_suffix}")
 
         with col_chart2:
-            agent_df = (
-                df_tokens.groupby("Agent", as_index=False)[["Total Turn Tokens", "Output Tokens"]]
-                .sum()
-            )
+            agent_df = df_tokens.groupby("Agent", as_index=False)[["Total Turn Tokens"]].sum()
             fig_agents = px.pie(
                 agent_df,
                 names="Agent",
@@ -94,11 +91,11 @@ def render_plotly_analytics(logs: list, placeholder=None, key_suffix: str = "fin
                 color_discrete_sequence=px.colors.qualitative.Set2,
             )
             fig_agents.update_traces(textposition="inside", textinfo="percent+label")
-            fig_agents.update_layout(height=360)
+            fig_agents.update_layout(height=340)
             st.plotly_chart(fig_agents, use_container_width=True, key=f"agent_chart_{key_suffix}")
 
 with st.sidebar:
-    st.header("🔑 1. API & Safety")
+    st.header("🔑 1. API & Model")
     user_api_key = st.text_input(
         "Groq API Key",
         type="password",
@@ -107,30 +104,21 @@ with st.sidebar:
     )
     model_choice = st.selectbox(
         "Groq Model",
-        options=[
-            "qwen/qwen3.8-27b",
-            "openai/gpt-oss-120b",
-            "openai/gpt-oss-20b",
-        ],
+        options=["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"],
         index=0,
-        help="Each model has its own separate 100 RPD / 8k TPM free-tier quota on Groq.",
+        help="openai/gpt-oss-120b gives the cleanest plain-English reasoning and code.",
     )
-    pace_delay = st.slider(
-        "Rate-Limit Pacing (sec/turn)",
-        min_value=0,
-        max_value=10,
-        value=3,
-        help="Pauses briefly between turns to prevent Groq free-tier 429 rate limits.",
-    )
+    pace_delay = st.slider("Rate-Limit Pacing (sec/turn)", min_value=0, max_value=10, value=3)
+
+    st.header("🎭 2. Choose Mode")
+    selected_preset = st.selectbox("Workflow Mode", list(PRESETS.keys()))
+    preset_data = PRESETS[selected_preset]
+
     allow_exec = st.checkbox(
         "Allow Python Code Execution",
-        value=True,
-        help="Uncheck if sharing this app publicly with untrusted users.",
+        value=preset_data["exec"],
+        help="Automatically unchecked in No-Code Advisor mode.",
     )
-
-    st.header("🎭 2. Agent Team Preset")
-    selected_preset = st.selectbox("Choose a Workflow", list(PRESETS.keys()))
-    preset_data = PRESETS[selected_preset]
 
     with st.expander("Customize Agent Personas"):
         a1_name = st.text_input("Agent 1 Name", value=preset_data["a1_name"])
@@ -139,7 +127,7 @@ with st.sidebar:
         a2_role = st.text_area("Agent 2 Instructions", value=preset_data["a2_role"], height=80)
 
     st.header("📂 3. Workspace Files")
-    uploaded_file = st.file_uploader("Upload input file to workspace (optional)")
+    uploaded_file = st.file_uploader("Upload your own file (optional)")
     if uploaded_file is not None:
         save_path = os.path.join("workspace", uploaded_file.name)
         with open(save_path, "wb") as f:
@@ -150,12 +138,12 @@ with st.sidebar:
         shutil.rmtree("workspace", ignore_errors=True)
         os.makedirs("workspace", exist_ok=True)
         st.session_state["token_logs"] = []
-        st.toast("Workspace & Plotly graphs cleared!")
+        st.toast("Workspace & graphs cleared!")
 
-    st.header("⚙️ 4. Run Settings")
-    max_rounds = st.slider("Max Conversation Rounds", min_value=4, max_value=20, value=8)
-    prompt = st.text_area("Task / Scenario Prompt", value=preset_data["prompt"], height=110)
-    start_btn = st.button("🚀 Run Multi-Agent Task", type="primary", use_container_width=True)
+    st.header("⚙️ 4. Ask / Run")
+    max_rounds = st.slider("Max Conversation Rounds", min_value=4, max_value=16, value=6)
+    prompt = st.text_area("Your Question or Task", value=preset_data["prompt"], height=110)
+    start_btn = st.button("🚀 Start", type="primary", use_container_width=True)
 
 live_chart_placeholder = st.empty()
 
@@ -182,8 +170,8 @@ if start_btn:
         allow_code_execution=allow_exec,
     )
 
-    avatars = {agent1.name: "👩‍💻", agent2.name: "🧑‍🔬", "Executor": "⚙️"}
-    progress_bar = st.progress(0, text="Initializing agents...")
+    avatars = {agent1.name: "🧠", agent2.name: "💡", "Executor": "⚙️"}
+    progress_bar = st.progress(0, text="Starting...")
     turn_counter = {"count": 0}
 
     def estimate_tokens(text: str) -> int:
@@ -192,12 +180,14 @@ if start_btn:
     def display_message(recipient, messages, sender, config):
         last_msg = messages[-1]
         speaker = last_msg.get("name") or sender.name
-        content = last_msg.get("content", "")
+        raw_content = last_msg.get("content", "")
+        # Strip any raw XML <tool_call> tags if a model emits them
+        content = re.sub(r"</?tool_call>|</?function[^>]*>|</?parameter[^>]*>", "", raw_content).strip()
 
         turn_counter["count"] += 1
         progress_bar.progress(
             min(turn_counter["count"] / max_rounds, 1.0),
-            text=f"Turn {turn_counter['count']} of {max_rounds} — {speaker} is active...",
+            text=f"Turn {turn_counter['count']} of {max_rounds} — {speaker}...",
         )
 
         context_tokens = sum(estimate_tokens(m.get("content", "")) for m in messages[:-1])
@@ -227,9 +217,10 @@ if start_btn:
                 time.sleep(pace_delay)
         return False, None
 
-    # Strict round_robin ensures Agent 1 codes first, Executor saves/runs it immediately, and Agent 2 reviews/tests next!
+    # If No-Code mode is active, only include agent1 and agent2 in the discussion!
+    active_agents = [agent1, executor, agent2] if allow_exec else [agent1, agent2]
     groupchat = GroupChat(
-        agents=[agent1, executor, agent2],
+        agents=active_agents,
         messages=[],
         max_round=max_rounds,
         speaker_selection_method="round_robin",
@@ -240,15 +231,16 @@ if start_btn:
     for agent in [agent1, agent2, executor]:
         agent.register_reply(all_participants, display_message, position=0)
 
-    with st.spinner("Agents are collaborating..."):
+    with st.spinner("Thinking..."):
         try:
-            executor.initiate_chat(manager, message=prompt)
+            starter = executor if allow_exec else agent1
+            starter.initiate_chat(manager, message=prompt)
         except Exception as e:
             progress_bar.empty()
-            st.error(f"Simulation stopped: {e}")
+            st.error(f"Stopped: {e}")
 
     progress_bar.progress(1.0, text=f"Finished in {turn_counter['count']} turns!")
-    st.success("Task complete!")
+    st.success("Done!")
 
 if not start_btn and st.session_state["token_logs"]:
     render_plotly_analytics(
