@@ -72,7 +72,11 @@ if start_btn:
     manager = GroupChatManager(groupchat=groupchat, llm_config=groq_config)
 
     with st.spinner("Agents are chatting and writing code..."):
-        executor.initiate_chat(manager, message=prompt)
+        try:
+            executor.initiate_chat(manager, message=prompt)
+        except Exception as e:
+            st.error(f"Simulation stopped due to an error: {e}")
+            st.stop()
 
     st.success("Simulation complete!")
 
