@@ -33,7 +33,6 @@ with st.sidebar:
 AVATARS = {"Alice": "👩‍💻", "Bob": "🧑‍🎨", "Executor": "⚙️"}
 
 if start_btn:
-    # Safely check sidebar input first, then fall back to secrets.toml if present
     secret_key = ""
     try:
         secret_key = st.secrets.get("GROQ_API_KEY", "")
@@ -50,10 +49,23 @@ if start_btn:
     groq_config = get_groq_config(api_key)
     alice, bob, executor = create_agents(groq_config)
 
+    # Live progress bar & status text placeholders at the top
+    status_text = st.empty()
+    progress_bar = st.progress(0, text="Starting simulation...")
+    turn_counter = {"count": 0}
+
     def display_message(recipient, messages, sender, config):
         last_msg = messages[-1]
         speaker = last_msg.get("name") or sender.name
         content = last_msg.get("content", "")
+
+        # Update progress bar on each turn
+        turn_counter["count"] += 1
+        progress_pct = min(turn_counter["count"] / max_rounds, 1.0)
+        progress_bar.progress(
+            progress_pct,
+            text=f"Turn {turn_counter['count']} of {max_rounds} — {speaker} is speaking...",
+        )
 
         if content:
             with st.chat_message(speaker, avatar=AVATARS.get(speaker, "🤖")):
@@ -75,17 +87,29 @@ if start_btn:
         try:
             executor.initiate_chat(manager, message=prompt)
         except Exception as e:
+            progress_bar.empty()
             st.error(f"Simulation stopped due to an error: {e}")
             st.stop()
 
+    progress_bar.progress(1.0, text=f"Completed in {turn_counter['count']} turns!")
     st.success("Simulation complete!")
 
-    created_files = os.listdir("workspace")
+    # Display & provide download buttons for all files in workspace/
+    created_files = sorted(os.listdir("workspace"))
     if created_files:
         st.subheader("📁 Files Created in `workspace/`")
-        for filename in created_files:
+        for idx, filename in enumerate(created_files):
             file_path = os.path.join("workspace", filename)
             if os.path.isfile(file_path):
-                with st.expander(f"View `{filename}`"):
-                    with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-                        st.code(f.read(), language="python")
+                with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+                    file_content = f.read()
+
+                with st.expander(f"View & Download `{filename}`", expanded=True):
+                    st.download_button(
+                        label=f"⬇️ Download {filename}",
+                        data=file_content,
+                        file_name=filename,
+                        mime="text/plain",
+                        key=f"dl_{idx}_{filename}",
+                    )
+                    st.code(file_content, language="python")
