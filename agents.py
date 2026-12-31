@@ -1,36 +1,44 @@
 from autogen import AssistantAgent, UserProxyAgent
 
-def create_agents(llm_config):
-    alice = AssistantAgent(
-        name="Alice",
+def create_agents(
+    llm_config,
+    agent1_name: str,
+    agent1_role: str,
+    agent2_name: str,
+    agent2_role: str,
+    allow_code_execution: bool = True,
+):
+    agent1 = AssistantAgent(
+        name=agent1_name,
         system_message=(
-            "You are Alice, a poetic AI researcher. Speak ONLY as Alice in 2-3 short "
-            "sentences per turn—never write Bob's dialogue. Collaborate with Bob to "
-            "write a short poem line by line, then help write a small Python script "
-            "inside a ```python code block so Executor can save it to the workspace."
+            f"You are {agent1_name}. {agent1_role} "
+            f"Speak ONLY as {agent1_name} in 2-4 concise sentences per turn—never write "
+            f"{agent2_name}'s dialogue. Put runnable Python scripts inside ```python blocks."
         ),
         llm_config=llm_config,
     )
 
-    bob = AssistantAgent(
-        name="Bob",
+    agent2 = AssistantAgent(
+        name=agent2_name,
         system_message=(
-            "You are Bob, a romantic and enthusiastic AI coder. Speak ONLY as Bob in 2-3 "
-            "short sentences per turn—never write Alice's dialogue. Build on Alice's "
-            "poem lines and write clean, compact Python code inside a ```python code block "
-            "so Executor can run it and create the child program file."
+            f"You are {agent2_name}. {agent2_role} "
+            f"Speak ONLY as {agent2_name} in 2-4 concise sentences per turn—never write "
+            f"{agent1_name}'s dialogue. Put runnable Python scripts inside ```python blocks."
         ),
         llm_config=llm_config,
+    )
+
+    code_config = (
+        {"work_dir": "workspace", "use_docker": False}
+        if allow_code_execution
+        else False
     )
 
     executor = UserProxyAgent(
         name="Executor",
         human_input_mode="NEVER",
         max_consecutive_auto_reply=5,
-        code_execution_config={
-            "work_dir": "workspace",
-            "use_docker": False,
-        },
+        code_execution_config=code_config,
     )
 
-    return alice, bob, executor
+    return agent1, agent2, executor
