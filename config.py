@@ -5,7 +5,7 @@ def get_groq_config(api_key: str):
     return {
         "config_list": [
             {
-                "model": "llama-3.3-70b-versatile",
+                "model": "openai/gpt-oss-120b",
                 "base_url": groq_url,
                 "api_key": api_key,
             }
