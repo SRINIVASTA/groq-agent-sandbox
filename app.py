@@ -25,7 +25,7 @@ PRESETS = {
         "a1_role": "You are a senior Python developer. Write clean, working Python scripts and save them to disk using open('filename', 'w').",
         "a2_name": "Reviewer",
         "a2_role": "You are a QA engineer. Review Dev's code for edge cases, write test scripts saved to disk, and verify results.",
-        "prompt": "Build a Python script `password_tool.py` that generates strong random passwords and checks password strength, then write and run a quick test script to verify it.",
+        "prompt": "Build a Python script `loan_calc.py` that calculates monthly EMI, total interest, and an amortization schedule for a loan, then write a test script to verify it with sample numbers.",
     },
     "📊 Data Analyst Duo (Analyst + Reporter)": {
         "a1_name": "Analyst",
@@ -97,7 +97,6 @@ def render_plotly_analytics(logs: list, placeholder=None, key_suffix: str = "fin
             fig_agents.update_layout(height=360)
             st.plotly_chart(fig_agents, use_container_width=True, key=f"agent_chart_{key_suffix}")
 
-
 with st.sidebar:
     st.header("🔑 1. API & Safety")
     user_api_key = st.text_input(
@@ -109,13 +108,13 @@ with st.sidebar:
     model_choice = st.selectbox(
         "Groq Model",
         options=[
-            "openai/gpt-oss-20b",
-            "openai/gpt-oss-120b",
             "llama-3.1-8b-instant",
             "qwen/qwen3-32b",
+            "openai/gpt-oss-120b",
+            "openai/gpt-oss-20b",
         ],
         index=0,
-        help="Each model has its own separate daily free-tier request limit on Groq.",
+        help="llama-3.1-8b-instant is ultra-fast and reliable for multi-agent group chats.",
     )
     pace_delay = st.slider(
         "Rate-Limit Pacing (sec/turn)",
@@ -129,6 +128,7 @@ with st.sidebar:
         value=True,
         help="Uncheck if sharing this app publicly with untrusted users.",
     )
+
     st.header("🎭 2. Agent Team Preset")
     selected_preset = st.selectbox("Choose a Workflow", list(PRESETS.keys()))
     preset_data = PRESETS[selected_preset]
@@ -154,11 +154,10 @@ with st.sidebar:
         st.toast("Workspace & Plotly graphs cleared!")
 
     st.header("⚙️ 4. Run Settings")
-    max_rounds = st.slider("Max Conversation Rounds", min_value=4, max_value=20, value=10)
+    max_rounds = st.slider("Max Conversation Rounds", min_value=4, max_value=20, value=8)
     prompt = st.text_area("Task / Scenario Prompt", value=preset_data["prompt"], height=110)
     start_btn = st.button("🚀 Run Multi-Agent Task", type="primary", use_container_width=True)
 
-# Live chart container placed at the top so it updates after every single turn!
 live_chart_placeholder = st.empty()
 
 if start_btn:
@@ -214,7 +213,6 @@ if start_btn:
             "Total Turn Tokens": total_turn_tokens,
         })
 
-        # Update Plotly graphs live on every turn!
         render_plotly_analytics(
             st.session_state["token_logs"],
             placeholder=live_chart_placeholder,
@@ -230,10 +228,12 @@ if start_btn:
                 time.sleep(pace_delay)
         return False, None
 
+    # Strict round_robin ensures Agent 1 codes first, Agent 2 reviews/tests second, Executor runs third!
     groupchat = GroupChat(
         agents=[agent1, agent2, executor],
         messages=[],
         max_round=max_rounds,
+        speaker_selection_method="round_robin",
     )
     manager = GroupChatManager(groupchat=groupchat, llm_config=groq_config)
 
@@ -251,7 +251,6 @@ if start_btn:
     progress_bar.progress(1.0, text=f"Finished in {turn_counter['count']} turns!")
     st.success("Task complete!")
 
-# Keep Plotly graphs visible after page interactions/downloads when not actively mid-run
 if not start_btn and st.session_state["token_logs"]:
     render_plotly_analytics(
         st.session_state["token_logs"],
